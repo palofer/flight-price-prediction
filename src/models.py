@@ -1,11 +1,13 @@
-"""Train the three classifiers and the savings regressor.
+"""Train and compare the three classifiers.
 
-Classifiers predict `bajara_precio` (will the price drop?), regressor predicts
-`precio_min_futuro` (how low will it go?), from which the saving is derived.
+The project is a pure classification problem: every model predicts
+`bajara_precio` ("will the price drop before departure?"). The size of the
+drop is summarised separately by `src.savings.SavingsEstimator`, not regressed.
 """
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import GroupShuffleSplit, RandomizedSearchCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
@@ -93,27 +95,8 @@ def train_classifiers(X_train, y_train, n_iter: int = 8, cv: int = 3) -> dict:
     return results
 
 
-def train_regressor(X_train, y_train, n_iter: int = 8, cv: int = 3) -> RandomizedSearchCV:
-    """Tune and fit the RandomForestRegressor for `precio_min_futuro`."""
-    pipe = Pipeline(
-        [
-            ("prep", build_preprocessor(scale=False)),
-            ("reg", RandomForestRegressor(random_state=RANDOM_STATE, n_jobs=-1)),
-        ]
-    )
-    grid = {
-        "reg__n_estimators": [200, 400],
-        "reg__max_depth": [10, 20, None],
-        "reg__min_samples_leaf": [20, 50],
-    }
-    search = RandomizedSearchCV(
-        pipe,
-        grid,
-        n_iter=n_iter,
-        cv=cv,
-        scoring="neg_root_mean_squared_error",
-        random_state=RANDOM_STATE,
-        n_jobs=-1,
-    )
-    search.fit(X_train, y_train)
-    return search
+def select_best(models: dict, X, y) -> tuple[str, object]:
+    """Return (name, model) of the classifier with the highest ROC-AUC."""
+    scores = {name: roc_auc_score(y, m.predict_proba(X)[:, 1]) for name, m in models.items()}
+    best = max(scores, key=scores.get)
+    return best, models[best]

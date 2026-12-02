@@ -1,10 +1,12 @@
 """Turn model outputs into a 'buy today or wait' recommendation."""
 from dataclasses import dataclass
 
-from .config import FEATURES
+import pandas as pd
+
+from .config import DECISION_THRESHOLD, FEATURES, MAX_HORIZON_DAYS
 
 
-@dataclass
+@dataclass(frozen=True)
 class Recommendation:
     accion: str
     probabilidad_bajada: float
@@ -12,29 +14,56 @@ class Recommendation:
     ahorro_estimado_usd: float
 
 
+def _one_row(features) -> pd.DataFrame:
+    if isinstance(features, pd.DataFrame):
+        row = features[FEATURES]
+    else:
+        row = pd.DataFrame([features])[FEATURES]
+    if len(row) != 1:
+        raise ValueError("recommend() expects exactly one flight")
+    return row
+
+
 def recommend(
-    model_clf,
-    model_reg,
+    model,
+    context,
+    estimator,
     features,
-    current_price: float,
-    days_left: int,
-    nivel_precio: str = "normal",
+    threshold: float = DECISION_THRESHOLD,
 ) -> Recommendation:
     """Build a recommendation for one flight.
 
-    `features` is a one-row DataFrame (or dict) with the FEATURES columns.
-    Savings = current price minus the predicted future minimum, floored at 0.
+    `features` is a one-row DataFrame (or dict) with the FEATURES columns; the
+    current price travels in the `price` column, so there is a single source of
+    truth. `context` is the fitted `features.PriceContext` (route history) and
+    `estimator` the fitted `savings.SavingsEstimator` (USD per probability bin).
+
+    The system refuses to answer for a route it never observed or for a flight
+    beyond the 49-day horizon of the dataset: in both cases a probability would
+    be an invented number, not a prediction.
     """
+    row = _one_row(features)
+    days_left = int(row["days_left"].iloc[0])
+    price = float(row["price"].iloc[0])
+    route = (row["source_city"].iloc[0], row["destination_city"].iloc[0])
+
+    if not context.has_route(route):
+        raise ValueError(
+            f"sin histórico de la ruta {route[0]} -> {route[1]}: "
+            "el modelo solo responde sobre rutas observadas"
+        )
+    if days_left > MAX_HORIZON_DAYS:
+        raise ValueError(
+            f"days_left={days_left} supera el horizonte observado "
+            f"({MAX_HORIZON_DAYS} días)"
+        )
+
+    nivel = context.level(route, price)
     if days_left <= 1:
-        return Recommendation("Compra hoy (no queda margen)", 0.0, nivel_precio, 0.0)
+        return Recommendation("Compra hoy (no queda margen)", 0.0, nivel, 0.0)
 
-    if isinstance(features, dict):
-        import pandas as pd
-
-        features = pd.DataFrame([features])[FEATURES]
-
-    proba = float(model_clf.predict_proba(features)[:, 1][0])
-    predicted_min = float(model_reg.predict(features)[0])
-    ahorro = max(0.0, current_price - predicted_min)
-    accion = "Espera" if proba >= 0.5 else "Compra hoy"
-    return Recommendation(accion, proba, nivel_precio, ahorro)
+    proba = float(model.predict_proba(row)[:, 1][0])
+    if proba < threshold:
+        return Recommendation("Compra hoy", proba, nivel, 0.0)
+    ahorro = float(estimator.predict([proba])[0])
+    return Recommendation("Espera", proba, nivel, ahorro)

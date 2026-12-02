@@ -1,21 +1,25 @@
 """Evaluation metrics and plots (accuracy is deliberately not the lead metric)."""
+import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
     f1_score,
-    mean_absolute_error,
-    mean_squared_error,
-    r2_score,
     roc_auc_score,
     roc_curve,
 )
 
+from .config import DECISION_THRESHOLD
 
-def classification_metrics(model, X, y) -> dict:
-    """Accuracy, F1 and ROC-AUC for a binary classifier."""
-    proba = model.predict_proba(X)[:, 1]
-    pred = model.predict(X)
+
+def metrics_from_scores(y, proba, threshold: float = DECISION_THRESHOLD) -> dict:
+    """Accuracy, F1 and ROC-AUC from a probability vector.
+
+    Kept separate from `classification_metrics` so rule-based baselines can be
+    scored with exactly the same code as the trained models.
+    """
+    proba = np.asarray(proba, dtype=float)
+    pred = (proba >= threshold).astype(int)
     return {
         "accuracy": accuracy_score(y, pred),
         "f1": f1_score(y, pred),
@@ -23,14 +27,36 @@ def classification_metrics(model, X, y) -> dict:
     }
 
 
-def regression_metrics(model, X, y) -> dict:
-    """RMSE, MAE and R2 for a regressor."""
-    pred = model.predict(X)
-    return {
-        "rmse": mean_squared_error(y, pred) ** 0.5,
-        "mae": mean_absolute_error(y, pred),
-        "r2": r2_score(y, pred),
+def classification_metrics(model, X, y, threshold: float = DECISION_THRESHOLD) -> dict:
+    """Accuracy, F1 and ROC-AUC for a binary classifier."""
+    return metrics_from_scores(y, model.predict_proba(X)[:, 1], threshold)
+
+
+def savings_metrics(
+    estimator,
+    proba,
+    observed_savings,
+    threshold: float = DECISION_THRESHOLD,
+) -> dict:
+    """Score the USD savings the system would report.
+
+    The reported saving is 0 when the decision is "buy today" and the
+    estimator's median otherwise, so the error reflects the decision the user
+    actually receives.
+    """
+    proba = np.asarray(proba, dtype=float)
+    observed = np.asarray(observed_savings, dtype=float)
+    wait = proba >= threshold
+    predicted = np.where(wait, estimator.predict(proba), 0.0)
+    error = np.abs(predicted - observed)
+    scores = {
+        "mae_usd": float(error.mean()),
+        "median_ae_usd": float(np.median(error)),
+        "share_wait": float(wait.mean()),
     }
+    if wait.any():
+        scores["mae_usd_when_wait"] = float(error[wait].mean())
+    return scores
 
 
 def plot_roc_curves(models: dict, X, y, ax=None):

@@ -19,3 +19,6 @@ models/
 reports/
 *.joblib
 *.pkl
+
+# Large local datasets that must never be committed
+flight-prices-dataset-expedia/

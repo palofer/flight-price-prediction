@@ -36,13 +36,26 @@ pipeline with the system Python (no pandas/sklearn installed there).
   needed and should not be reintroduced.
 - **"Same flight" key:** `flight + source_city + destination_city + departure_time +
   arrival_time`. **`flight` alone is wrong** — 983 of 1560 flights fly multiple routes.
-- **Targets:** `bajara_precio` (1 if future min < current price), `precio_min_futuro`
-  (regression target), `ahorro_maximo` = current − future min (derived, ≥0). Rows with **no
-  observed future** (NaN `precio_min_futuro`, ~8k) are dropped via `features.drop_unlabeled`.
+- **Classification only.** The single model target is `bajara_precio` (1 if future min <
+  current price). `precio_min_futuro` and `ahorro_maximo` (current − future min, ≥0) build
+  the label and feed the savings estimator; **there is no regressor** (the docx asks for
+  "classification **or** regression", not both). Rows with **no observed future** (NaN
+  `precio_min_futuro`, ~8k) are dropped via `features.drop_unlabeled`.
 - **Models:** `LogisticRegression` + `DecisionTreeClassifier` + `RandomForestClassifier`
-  (classification, `class_weight='balanced'`) + `RandomForestRegressor` (regression).
-  Lead metrics: **ROC-AUC/F1** (classification), **RMSE/MAE** (regression). Accuracy alone
-  misleads: the target is ~34/66.
+  (`class_weight='balanced'`). Lead metrics: **ROC-AUC/F1**; accuracy alone misleads
+  (target ~34/66). `class_weight='balanced'` reweights the prior to 50/50, so probabilities
+  are **not calibrated** to the 34 % base rate; threshold and savings bins are consistent
+  with each other but not with a real posterior. Required baselines: "never drops" (66 %
+  accuracy) and "drops if price above the route median" — a model that does not beat them
+  contributes nothing.
+- **Savings in USD without regression:** `savings.SavingsEstimator` stores the median
+  observed saving per predicted-probability bin, fitted from **out-of-fold** probabilities
+  (`fit_from_classifier`, CV grouped by flight), and is scored with **MAE in USD**
+  (`evaluate.savings_metrics`). Reported saving is 0 when the decision is "buy today".
+- **Route context:** `features.PriceContext` (per-route sorted prices + Q1/Q3) is fitted on
+  the **train split only**; percentile and level of test rows come from train. `recommend()`
+  raises `ValueError` for an unseen route or `days_left > MAX_HORIZON_DAYS` (49) instead of
+  returning an invented probability.
 - **Split:** by **whole flight** (`models.split_by_flight`, `GroupShuffleSplit`). Never a random
   row split — a train row's future minimum would read a test price (leakage).
 - **Tuning:** `RandomizedSearchCV`, 3 folds (not GridSearch on 200k rows).
@@ -54,16 +67,23 @@ pipeline with the system Python (no pandas/sklearn installed there).
 - Raw `economy.csv`/`business.csv` have comma thousands separators (`"5,953"`) and a different
   schema (`from`/`to`, `stop`, `time_taken`, `ch_code`+`num_code`). Avoid unless explicitly asked.
 - Prices range ~1,105–123,071 INR (≈14.5–557 USD after conversion).
+- The old `add_price_context` computed the percentile over the whole frame (test included);
+  `PriceContext` now builds both percentile and quartiles from the reference split only.
+- `flight-prices-dataset-expedia/itineraries.csv` (29 GB, 82.1 M rows, 27 columns) is **not
+  used by the pipeline** and must not be committed. If ever used: `elapsedDays` is broken
+  (0/1/2 in 100 % of rows — derive `days_left` from `flightDate − searchDate`), each `legId`
+  has a median of 1 observation (thin panel), and prices are already USD.
 
 ## Code layout
 `src/` is the single source of truth; notebooks are thin wrappers that call it.
 
 ```text
-src/config.py     paths, currency, GROUP_KEY/ROUTE_KEY, FEATURES
+src/config.py     paths, currency, GROUP_KEY/ROUTE_KEY, FEATURES, decision constants
 src/data.py       load -> economy filter -> INR/USD
-src/features.py   build_temporal_targets, drop_unlabeled, add_price_context
-src/models.py     build_preprocessor, split_by_flight, train_classifiers, train_regressor
-src/evaluate.py   classification/regression metrics, ROC + confusion plots
+src/features.py   build_temporal_targets, drop_unlabeled, PriceContext, add_price_context
+src/models.py     build_preprocessor, split_by_flight, train_classifiers, select_best
+src/savings.py    SavingsEstimator (median USD per probability bin)
+src/evaluate.py   classification/savings metrics, ROC + confusion plots
 src/recommend.py  Recommendation dataclass + recommend()
 ```
 

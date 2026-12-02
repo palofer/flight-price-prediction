@@ -26,11 +26,19 @@ GROUP_KEY = ["flight", "source_city", "destination_city", "departure_time", "arr
 ROUTE_KEY = ["source_city", "destination_city"]
 
 # Target / engineered column names.
+# The project is a pure classification problem: `bajara_precio` is the only
+# model target. `precio_min_futuro` and `ahorro_maximo` define the label and
+# feed the empirical savings estimator; they are never regressed directly.
 TARGET_CLASSIFICATION = "bajara_precio"
-TARGET_REGRESSION = "precio_min_futuro"
+FUTURE_MIN = "precio_min_futuro"
 SAVINGS = "ahorro_maximo"
 PRICE_PERCENTILE = "percentil_precio"
 PRICE_LEVEL = "nivel_precio"
+
+# Servable-decisions constants.
+DECISION_THRESHOLD = 0.5  # P(drop) at or above this -> "wait"
+SAVINGS_BINS = 10  # probability bins used by the empirical savings estimator
+MAX_HORIZON_DAYS = 49  # the dataset only observes the 49 days before departure
 
 CATEGORICAL_FEATURES = [
     "airline",
