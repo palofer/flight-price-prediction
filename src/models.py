@@ -7,8 +7,7 @@ drop is summarised separately by `src.savings.SavingsEstimator`, not regressed.
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import GroupShuffleSplit, RandomizedSearchCV
+from sklearn.model_selection import GroupKFold, GroupShuffleSplit, RandomizedSearchCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.tree import DecisionTreeClassifier
@@ -74,8 +73,15 @@ def split_by_flight(df, test_size: float = TEST_SIZE, random_state: int = RANDOM
     return df.iloc[train_idx].copy(), df.iloc[test_idx].copy()
 
 
-def train_classifiers(X_train, y_train, n_iter: int = 8, cv: int = 3) -> dict:
-    """Tune and fit the three classifiers; return {name: fitted RandomizedSearchCV}."""
+def train_classifiers(X_train, y_train, groups=None, n_iter: int = 8, cv: int = 3) -> dict:
+    """Tune and fit the three classifiers; return {name: fitted RandomizedSearchCV}.
+
+    `groups` (one label per scheduled flight) keeps every fold flight-complete,
+    so hyper-parameter tuning never sees the same flight on both sides. Without
+    it the search falls back to plain KFold, which is only acceptable for a
+    quick smoke run.
+    """
+    splitter = GroupKFold(n_splits=cv) if groups is not None else cv
     results = {}
     for name, (estimator, grid, scale) in CLASSIFIERS.items():
         pipe = Pipeline(
@@ -85,18 +91,22 @@ def train_classifiers(X_train, y_train, n_iter: int = 8, cv: int = 3) -> dict:
             pipe,
             grid,
             n_iter=n_iter,
-            cv=cv,
+            cv=splitter,
             scoring="roc_auc",
             random_state=RANDOM_STATE,
             n_jobs=-1,
         )
-        search.fit(X_train, y_train)
+        search.fit(X_train, y_train, groups=groups)
         results[name] = search
     return results
 
 
-def select_best(models: dict, X, y) -> tuple[str, object]:
-    """Return (name, model) of the classifier with the highest ROC-AUC."""
-    scores = {name: roc_auc_score(y, m.predict_proba(X)[:, 1]) for name, m in models.items()}
+def select_best(models: dict) -> tuple[str, object]:
+    """Return (name, model) of the classifier with the highest cross-validated ROC-AUC.
+
+    Selection uses the tuning score, never the test split: choosing a winner on
+    the test rows would turn the reported evaluation into a best-of-N number.
+    """
+    scores = {name: search.best_score_ for name, search in models.items()}
     best = max(scores, key=scores.get)
     return best, models[best]

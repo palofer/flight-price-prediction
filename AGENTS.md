@@ -48,8 +48,9 @@ pipeline with the system Python (no pandas/sklearn installed there).
   with each other but not with a real posterior. Required baselines: "never drops" (66 %
   accuracy) and "drops if price above the route median" — a model that does not beat them
   contributes nothing.
-- **Savings in USD without regression:** `savings.SavingsEstimator` stores the median
-  observed saving per predicted-probability bin, fitted from **out-of-fold** probabilities
+- **Savings in USD without regression:** `savings.SavingsEstimator` stores the mean
+  observed saving per predicted-probability bin (an expected value that already weights
+  the no-drop cases), fitted from **out-of-fold** probabilities
   (`fit_from_classifier`, CV grouped by flight), and is scored with **MAE in USD**
   (`evaluate.savings_metrics`). Reported saving is 0 when the decision is "buy today".
 - **Route context:** `features.PriceContext` (per-route sorted prices + Q1/Q3) is fitted on
@@ -58,7 +59,9 @@ pipeline with the system Python (no pandas/sklearn installed there).
   returning an invented probability.
 - **Split:** by **whole flight** (`models.split_by_flight`, `GroupShuffleSplit`). Never a random
   row split — a train row's future minimum would read a test price (leakage).
-- **Tuning:** `RandomizedSearchCV`, 3 folds (not GridSearch on 200k rows).
+- **Tuning:** `RandomizedSearchCV` with 3 **flight-grouped** folds (`GroupKFold`), not
+  GridSearch on 200k rows. `select_best` picks by cross-validated ROC-AUC, never by the
+  test split.
 - **Recommendation rule:** `days_left <= 1` → "buy today" (no margin to wait).
 
 ## Verified data gotchas
@@ -82,7 +85,7 @@ src/config.py     paths, currency, GROUP_KEY/ROUTE_KEY, FEATURES, decision const
 src/data.py       load -> economy filter -> INR/USD
 src/features.py   build_temporal_targets, drop_unlabeled, PriceContext, add_price_context
 src/models.py     build_preprocessor, split_by_flight, train_classifiers, select_best
-src/savings.py    SavingsEstimator (median USD per probability bin)
+src/savings.py    SavingsEstimator (mean USD per probability bin)
 src/evaluate.py   classification/savings metrics, ROC + confusion plots
 src/recommend.py  Recommendation dataclass + recommend()
 ```

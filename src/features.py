@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from .config import GROUP_KEY, PRICE_LEVEL, PRICE_PERCENTILE, ROUTE_KEY
+from .config import FUTURE_MIN, GROUP_KEY, PRICE_LEVEL, PRICE_PERCENTILE, ROUTE_KEY
 
 LEVEL_UNKNOWN = "unknown"
 
@@ -29,16 +29,16 @@ def build_temporal_targets(df: pd.DataFrame) -> pd.DataFrame:
         .sort_values(key + ["days_left"])
     )
     # Min over strictly smaller days_left: shift one step then running min.
-    per_day["precio_min_futuro"] = per_day.groupby(key, sort=False)["price"].transform(
+    per_day[FUTURE_MIN] = per_day.groupby(key, sort=False)["price"].transform(
         lambda s: s.shift(1).cummin()
     )
     out = df.merge(
-        per_day[key + ["days_left", "precio_min_futuro"]],
+        per_day[key + ["days_left", FUTURE_MIN]],
         on=key + ["days_left"],
         how="left",
     )
-    out["bajara_precio"] = (out["precio_min_futuro"] < out["price"]).fillna(False).astype(int)
-    out["ahorro_maximo"] = (out["price"] - out["precio_min_futuro"]).clip(lower=0).fillna(0.0)
+    out["bajara_precio"] = (out[FUTURE_MIN] < out["price"]).fillna(False).astype(int)
+    out["ahorro_maximo"] = (out["price"] - out[FUTURE_MIN]).clip(lower=0).fillna(0.0)
     return out
 
 
@@ -48,84 +48,97 @@ def drop_unlabeled(df: pd.DataFrame) -> pd.DataFrame:
     These are the last observation of each flight series and cannot be labelled
     "will the price drop?" or "how low will it go?".
     """
-    return df[df["precio_min_futuro"].notna()].copy()
+    return df[df[FUTURE_MIN].notna()].copy()
+
+
+@dataclass(frozen=True)
+class RouteStats:
+    """Reference price distribution of one (source, destination) route."""
+
+    prices: np.ndarray
+    q1: float
+    q3: float
 
 
 @dataclass(frozen=True)
 class PriceContext:
     """How cheap a price is *for its route*, fitted on reference data only.
 
-    Stores, per route, the sorted prices of the reference split plus its Q1/Q3.
-    Both the percentile and the low/normal/high label come from that reference
-    distribution, so test prices never feed the feature.
+    Holds the sorted reference prices plus Q1/Q3 per route. Both the percentile
+    and the low/normal/high label come from that reference distribution, so
+    test prices never feed the feature.
 
-    At serving time a route that the context has never seen has no honest
-    answer: `has_route` returns False and `level` returns "unknown". The
-    recommendation layer refuses to answer instead of inventing a percentile.
+    At serving time a route the context has never seen has no honest answer:
+    `has_route` returns False and the recommendation layer refuses to answer
+    instead of inventing a percentile.
     """
 
-    prices: dict[tuple, np.ndarray]
-    q1: dict[tuple, float]
-    q3: dict[tuple, float]
+    routes: dict[tuple, RouteStats]
 
     @classmethod
     def fit(cls, reference: pd.DataFrame) -> "PriceContext":
         grouped = reference.groupby(list(ROUTE_KEY))["price"]
-        prices = {route: np.sort(values.to_numpy()) for route, values in grouped}
-        return cls(
-            prices=prices,
-            q1=grouped.quantile(0.25).to_dict(),
-            q3=grouped.quantile(0.75).to_dict(),
-        )
+        q1 = grouped.quantile(0.25)
+        q3 = grouped.quantile(0.75)
+        routes = {
+            route: RouteStats(
+                prices=np.sort(values.to_numpy()),
+                q1=float(q1[route]),
+                q3=float(q3[route]),
+            )
+            for route, values in grouped
+        }
+        return cls(routes=routes)
 
     def has_route(self, route: tuple) -> bool:
         """True when the reference split observed this (source, destination)."""
-        return route in self.prices
+        return route in self.routes
 
     def percentile(self, route: tuple, price: float) -> float:
         """Share of reference prices on `route` at or below `price` (0-1)."""
-        reference = self.prices.get(route)
-        if reference is None or len(reference) == 0:
+        stats = self.routes.get(route)
+        if stats is None or len(stats.prices) == 0:
             return float("nan")
-        return float(np.searchsorted(reference, price, side="right") / len(reference))
+        return float(np.searchsorted(stats.prices, price, side="right") / len(stats.prices))
 
     def level(self, route: tuple, price: float) -> str:
         """`low` / `normal` / `high` versus the route's reference quartiles."""
-        if route not in self.q1:
+        stats = self.routes.get(route)
+        if stats is None:
             return LEVEL_UNKNOWN
-        if price <= self.q1[route]:
+        if price <= stats.q1:
             return "low"
-        if price >= self.q3[route]:
+        if price >= stats.q3:
             return "high"
         return "normal"
 
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Return `df` plus `percentil_precio` and `nivel_precio`."""
+        """Return `df` plus `percentil_precio` and `nivel_precio`.
+
+        Rows whose route is missing from the reference get a neutral percentile
+        (0.5) and `nivel_precio == "unknown"`, so batch scoring never crashes on
+        a NaN feature. `recommend()` still refuses those rows.
+        """
         out = df.copy()
         out[PRICE_PERCENTILE] = np.nan
         out[PRICE_LEVEL] = LEVEL_UNKNOWN
         for route, index in out.groupby(list(ROUTE_KEY)).groups.items():
-            if route not in self.prices:
+            stats = self.routes.get(route)
+            if stats is None:
+                out.loc[index, PRICE_PERCENTILE] = 0.5
                 continue
             prices = out.loc[index, "price"].to_numpy()
-            positions = np.searchsorted(self.prices[route], prices, side="right")
-            out.loc[index, PRICE_PERCENTILE] = positions / len(self.prices[route])
-            q1, q3 = self.q1[route], self.q3[route]
-            out.loc[index, PRICE_LEVEL] = np.where(
-                prices <= q1,
-                "low",
-                np.where(prices >= q3, "high", "normal"),
-            )
+            positions = np.searchsorted(stats.prices, prices, side="right")
+            out.loc[index, PRICE_PERCENTILE] = positions / len(stats.prices)
+            out.loc[index, PRICE_LEVEL] = [self.level(route, price) for price in prices]
         return out
 
 
-def add_price_context(df: pd.DataFrame, reference: pd.DataFrame | None = None) -> pd.DataFrame:
+def add_price_context(df: pd.DataFrame, reference: pd.DataFrame) -> pd.DataFrame:
     """Add `percentil_precio` and `nivel_precio` per route.
 
-    `percentil_precio` is the within-route percentile of the current price.
-    The percentile and the low/normal/high cut points (route Q1 and Q3) both
-    come from `reference` (defaults to `df`). Pass the training split as
-    `reference` to keep test prices out of the feature.
+    `reference` is required and must be the training split: the percentile and
+    the low/normal/high cut points (route Q1 and Q3) come from it, so test
+    prices never feed the feature.
     """
-    context = PriceContext.fit(df if reference is None else reference)
-    return context.transform(df)
+    return PriceContext.fit(reference).transform(df)

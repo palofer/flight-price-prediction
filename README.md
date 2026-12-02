@@ -76,10 +76,10 @@ Los notebooks se ejecutan de arriba a abajo y llaman a los módulos de `src/`.
 - **Modelos:** `LogisticRegression`, `DecisionTreeClassifier` y `RandomForestClassifier`
   (`class_weight='balanced'`). Métricas líder: **ROC-AUC y F1**. La accuracy sola engaña:
   el target está desbalanceado (~34/66).
-- **Ahorro en USD sin regresor:** `SavingsEstimator` guarda la **mediana del ahorro
-  observado** en cada tramo de probabilidad, ajustada con probabilidades *out-of-fold*
-  (CV agrupada por vuelo). Se evalúa con **MAE en USD** y se reporta 0 cuando la
-  decisión es comprar hoy.
+- **Ahorro en USD sin regresor:** `SavingsEstimator` guarda la **media del ahorro
+  observado** en cada tramo de probabilidad —un ahorro esperado que ya pondera los casos
+  en que el precio no baja—, ajustada con probabilidades *out-of-fold* (CV agrupada por
+  vuelo). Se evalúa con **MAE en USD** y se reporta 0 cuando la decisión es comprar hoy.
 - **Calibración:** `class_weight='balanced'` reajusta el prior a 50/50, así que una
   probabilidad de 0,5 **no** equivale a la tasa base del 34 %. El estimador de ahorro se
   ajusta sobre esas mismas probabilidades (out-of-fold), de modo que el umbral y el ahorro
@@ -93,15 +93,17 @@ Los notebooks se ejecutan de arriba a abajo y llaman a los módulos de `src/`.
 - **Alcance declarado:** el sistema responde únicamente sobre rutas observadas y vuelos a
   **≤ 49 días**. Para una ruta desconocida o un horizonte mayor lanza `ValueError` en vez
   de inventar una probabilidad.
-- **Tuning:** `RandomizedSearchCV`, 3 folds.
+- **Tuning:** `RandomizedSearchCV` con 3 folds **agrupadas por vuelo** (`GroupKFold`), no
+  GridSearch sobre 200k filas. El mejor modelo se elige por ROC-AUC de validación, nunca por
+  el test.
 
 ## Evaluación
 
 | Qué | Dónde | Métrica |
 | --- | --- | --- |
 | Clasificadores | `evaluate.classification_metrics` | accuracy, F1, ROC-AUC |
-| Baselines | `evaluate.metrics_from_scores` | mismas tres métricas |
-| Ahorro estimado | `evaluate.savings_metrics` | MAE y mediana del error absoluto en USD |
+| Baselines | `evaluate.metrics_from_proba` | mismas tres métricas |
+| Ahorro estimado | `evaluate.savings_metrics` | MAE en USD |
 | Visuales | `evaluate.plot_roc_curves`, `plot_confusion_matrix` | ROC y matriz de confusión |
 
 ## Limitaciones y trabajo futuro

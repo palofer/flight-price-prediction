@@ -10,9 +10,10 @@ from sklearn.metrics import (
 )
 
 from .config import DECISION_THRESHOLD
+from .savings import reported_savings
 
 
-def metrics_from_scores(y, proba, threshold: float = DECISION_THRESHOLD) -> dict:
+def metrics_from_proba(y, proba, threshold: float = DECISION_THRESHOLD) -> dict:
     """Accuracy, F1 and ROC-AUC from a probability vector.
 
     Kept separate from `classification_metrics` so rule-based baselines can be
@@ -29,7 +30,7 @@ def metrics_from_scores(y, proba, threshold: float = DECISION_THRESHOLD) -> dict
 
 def classification_metrics(model, X, y, threshold: float = DECISION_THRESHOLD) -> dict:
     """Accuracy, F1 and ROC-AUC for a binary classifier."""
-    return metrics_from_scores(y, model.predict_proba(X)[:, 1], threshold)
+    return metrics_from_proba(y, model.predict_proba(X)[:, 1], threshold)
 
 
 def savings_metrics(
@@ -40,18 +41,15 @@ def savings_metrics(
 ) -> dict:
     """Score the USD savings the system would report.
 
-    The reported saving is 0 when the decision is "buy today" and the
-    estimator's median otherwise, so the error reflects the decision the user
+    The reported saving is 0 when the decision is "buy today" (see
+    `savings.reported_savings`), so the error reflects the decision the user
     actually receives.
     """
-    proba = np.asarray(proba, dtype=float)
     observed = np.asarray(observed_savings, dtype=float)
-    wait = proba >= threshold
-    predicted = np.where(wait, estimator.predict(proba), 0.0)
-    error = np.abs(predicted - observed)
+    wait = np.asarray(proba, dtype=float) >= threshold
+    error = np.abs(reported_savings(estimator, proba, threshold) - observed)
     scores = {
         "mae_usd": float(error.mean()),
-        "median_ae_usd": float(np.median(error)),
         "share_wait": float(wait.mean()),
     }
     if wait.any():

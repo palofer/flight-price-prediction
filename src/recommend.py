@@ -4,6 +4,11 @@ from dataclasses import dataclass
 import pandas as pd
 
 from .config import DECISION_THRESHOLD, FEATURES, MAX_HORIZON_DAYS
+from .savings import reported_savings
+
+ACCION_COMPRA = "Compra hoy"
+ACCION_COMPRA_SIN_MARGEN = "Compra hoy (no queda margen)"
+ACCION_ESPERA = "Espera"
 
 
 @dataclass(frozen=True)
@@ -60,10 +65,9 @@ def recommend(
 
     nivel = context.level(route, price)
     if days_left <= 1:
-        return Recommendation("Compra hoy (no queda margen)", 0.0, nivel, 0.0)
+        return Recommendation(ACCION_COMPRA_SIN_MARGEN, 0.0, nivel, 0.0)
 
     proba = float(model.predict_proba(row)[:, 1][0])
-    if proba < threshold:
-        return Recommendation("Compra hoy", proba, nivel, 0.0)
-    ahorro = float(estimator.predict([proba])[0])
-    return Recommendation("Espera", proba, nivel, ahorro)
+    ahorro = float(reported_savings(estimator, [proba], threshold)[0])
+    accion = ACCION_ESPERA if proba >= threshold else ACCION_COMPRA
+    return Recommendation(accion, proba, nivel, ahorro)
