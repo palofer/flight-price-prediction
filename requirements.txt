@@ -5,4 +5,3 @@ matplotlib
 seaborn
 jupyter
 nbformat
-pytest

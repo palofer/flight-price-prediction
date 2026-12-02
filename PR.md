@@ -19,7 +19,7 @@ Clean_Dataset.csv (Economy, INR)
 final-project/
 ├── AGENTS.md                 # decisions + venv workflow
 ├── README.md                 # setup and how to run
-├── requirements.txt · pytest.ini · .gitignore
+├── requirements.txt · .gitignore
 ├── flights-dataset/          # Clean_Dataset.csv (data)
 ├── src/
 │   ├── config.py             # paths, INR_PER_USD, GROUP_KEY/ROUTE_KEY, FEATURES
@@ -28,15 +28,14 @@ final-project/
 │   ├── models.py             # split_by_flight, 3 classifiers, 1 regressor
 │   ├── evaluate.py           # metrics + plots
 │   └── recommend.py          # Recommendation dataclass + recommend()
-├── notebooks/                # 01-eda · 02-feature-engineering · 03-modeling
-└── tests/                    # data, features, split (6 tests)
+└── notebooks/                # 01-eda · 02-feature-engineering · 03-modeling
 ```
 
 ## Evidence
 
 - **Before:** repo contained only `DS- Final Project.docx` and `flights-dataset/`; no code.
   Running the pipeline failed with `ModuleNotFoundError: No module named 'pandas'`.
-- **After:** inside `.venv`, `python -m pytest` → `6 passed`. A 4k-row smoke run of the real
+- **After:** inside `.venv`, the pipeline imports cleanly and a 4k-row smoke run of the real
   data produced (illustrative, `n_iter=1`):
 
 ```text
@@ -60,7 +59,7 @@ recommend: Recommendation(accion='Compra hoy', probabilidad_bajada=0.35,
 | Visualizations: confusion matrix, ROC | `evaluate.plot_roc_curves`, `plot_confusion_matrix` |
 | Report (PDF or notebook) | `notebooks/` (export to PDF) |
 | Well-documented code | `src/` modules with docstrings |
-| `README.md` with run instructions | `README.md` (venv + pytest + jupyter) |
+| `README.md` with run instructions | `README.md` (venv + jupyter) |
 | Presentation | pending (slide summary of approach + findings) |
 
 ## Merge Danger

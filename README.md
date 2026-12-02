@@ -15,7 +15,6 @@ final-project/
 ├── AGENTS.md              # instrucciones para agentes / contexto del proyecto
 ├── README.md              # este archivo
 ├── requirements.txt
-├── pytest.ini
 ├── flights-dataset/       # datos crudos (Clean_Dataset.csv)
 ├── src/
 │   ├── config.py          # rutas, divisa, features y claves de agrupación
@@ -24,11 +23,10 @@ final-project/
 │   ├── models.py          # split por vuelo, 3 clasificadores + 1 regresor
 │   ├── evaluate.py        # métricas y gráficas (ROC, matriz de confusión)
 │   └── recommend.py       # salida "comprar hoy / esperar"
-├── notebooks/
-│   ├── 01-eda-and-cleaning.ipynb
-│   ├── 02-feature-engineering.ipynb
-│   └── 03-modeling.ipynb
-└── tests/                 # pruebas de la lógica pura
+└── notebooks/
+    ├── 01-eda-and-cleaning.ipynb
+    ├── 02-feature-engineering.ipynb
+    └── 03-modeling.ipynb
 ```
 
 ## Entorno (`.venv`)
@@ -47,11 +45,7 @@ python -m pip install -r requirements.txt
 ## Cómo ejecutar
 
 ```bash
-# 1. Pruebas de la lógica de datos/features/split
 source .venv/bin/activate
-python -m pytest
-
-# 2. Notebooks (Jupyter)
 jupyter lab            # abre notebooks/ en el navegador
 ```
 

@@ -12,7 +12,6 @@ Repo: <https://github.com/palofer/flight-price-prediction.git>
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m pytest              # 6 tests on data/features/split
 jupyter lab                   # run notebooks/
 ```
 
