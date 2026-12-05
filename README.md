@@ -1,48 +1,44 @@
-# ¿Comprar hoy o esperar? — Flight Price Prediction
+# Buy now or wait? — Flight Price Prediction
 
-Sistema que, dado un vuelo concreto, recomienda si **comprar hoy o esperar**. Devuelve tres cosas:
+A system that, given a flight, recommends whether to **buy now or wait**. It returns:
 
-1. La **probabilidad (%)** de que el precio baje antes de la salida.
-2. Si el precio actual está **bajo, normal o alto** frente al histórico de su ruta.
-3. El **ahorro estimado en USD** si decides esperar.
+1. The **probability (%)** that the price drops before departure.
+2. A **low / normal / high** price level for the route.
+3. The **estimated saving in USD** if you wait.
 
-Proyecto final de **DATA-310 Machine Learning (Fall 2026)**.
+Final project for **DATA-310 Machine Learning (Fall 2026)**.
 
-## Problema
+## Problem
 
-**Clasificación binaria.** La variable objetivo es `bajara_precio`:
+**Binary classification.** The target is `price_drops`:
 
-> 1 si el precio mínimo observado después de hoy es menor que el precio actual, 0 si no.
+> 1 if the cheapest price seen after today is below the current price, 0 otherwise.
 
-El ahorro en dólares **no se regresa**: se estima empíricamente a partir de la
-probabilidad predicha (ver *Decisiones de diseño*). Un solo problema, un solo target,
-tres algoritmos comparados.
+The USD saving is not a regressor. It is an expected value: `P(drop) × mean drop`.
+One problem, one target, three algorithms compared.
 
-## Estructura
+## Structure
 
 ```text
 final-project/
-├── AGENTS.md              # instrucciones para agentes / contexto del proyecto
-├── README.md              # este archivo
+├── AGENTS.md              # project context and decisions
+├── README.md              # this file
 ├── requirements.txt
-├── flights-dataset/       # datos crudos (Clean_Dataset.csv)
+├── flights-dataset/       # raw data (Clean_Dataset.csv)
 ├── src/
-│   ├── config.py          # rutas, divisa, features, umbrales
-│   ├── data.py            # carga, filtro Economy y conversión INR→USD
-│   ├── features.py        # targets temporales + PriceContext (contexto de ruta)
-│   ├── models.py          # split por vuelo + 3 clasificadores + selección del mejor
-│   ├── evaluate.py        # métricas de clasificación, MAE del ahorro, ROC y confusión
-│   ├── savings.py         # SavingsEstimator (USD por tramo de probabilidad)
-│   └── recommend.py       # salida "comprar hoy / esperar"
+│   ├── config.py          # paths, currency, keys, features, thresholds
+│   ├── data.py            # load, keep Economy, INR -> USD
+│   ├── features.py        # time target + route price context + encoding
+│   ├── models.py          # split, 3 classifiers, tuning, savings
+│   ├── evaluate.py        # metrics, ROC, confusion matrix, USD error
+│   └── recommend.py       # "buy now / wait"
 └── notebooks/
     ├── 01-eda-and-cleaning.ipynb
     ├── 02-feature-engineering.ipynb
     └── 03-modeling.ipynb
 ```
 
-## Entorno (`.venv`)
-
-Todo se ejecuta dentro de un entorno virtual local:
+## Environment (`.venv`)
 
 ```bash
 python3 -m venv .venv
@@ -51,69 +47,47 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-> En macOS/Linux la activación es `source .venv/bin/activate`; en Windows `.venv\Scripts\activate`.
+> On macOS/Linux activate with `source .venv/bin/activate`; on Windows `.venv\Scripts\activate`.
 
-## Cómo ejecutar
+## How to run
 
 ```bash
 source .venv/bin/activate
-jupyter lab            # abre notebooks/ en el navegador
+jupyter lab            # open notebooks/
 ```
 
-Los notebooks se ejecutan de arriba a abajo y llaman a los módulos de `src/`.
+The notebooks run top to bottom and call the modules in `src/`.
 
-## Decisiones de diseño (resumen)
+## Design decisions (summary)
 
-- **Datos:** `Clean_Dataset.csv`, solo **Economy** (~206k filas); Business se descarta.
-- **Divisa:** precios originales en **INR**, convertidos a **USD** con `INR_PER_USD`
-  (≈76 ₹/$ para feb–mar 2022; ajustable en `src/config.py`).
-- **Tiempo sin `date`:** se usa `days_left` (1–49), que codifica el orden temporal.
-  Se eliminan las filas sin futuro observable (la última observación de cada serie).
-- **Mismo vuelo:** `flight + source_city + destination_city + departure_time + arrival_time`.
-  No basta `flight` solo: un mismo número vuela varias rutas.
-- **Target:** `bajara_precio` (único objetivo del modelo). `precio_min_futuro` y
-  `ahorro_maximo` solo construyen la etiqueta y alimentan el estimador de ahorro.
-- **Modelos:** `LogisticRegression`, `DecisionTreeClassifier` y `RandomForestClassifier`
-  (`class_weight='balanced'`). Métricas líder: **ROC-AUC y F1**. La accuracy sola engaña:
-  el target está desbalanceado (~34/66).
-- **Ahorro en USD sin regresor:** `SavingsEstimator` guarda la **media del ahorro
-  observado** en cada tramo de probabilidad —un ahorro esperado que ya pondera los casos
-  en que el precio no baja—, ajustada con probabilidades *out-of-fold* (CV agrupada por
-  vuelo). Se evalúa con **MAE en USD** y se reporta 0 cuando la decisión es comprar hoy.
-- **Calibración:** `class_weight='balanced'` reajusta el prior a 50/50, así que una
-  probabilidad de 0,5 **no** equivale a la tasa base del 34 %. El estimador de ahorro se
-  ajusta sobre esas mismas probabilidades (out-of-fold), de modo que el umbral y el ahorro
-  son coherentes entre sí, pero no deben interpretarse como probabilidades calibradas.
-- **Baselines obligatorios:** "nunca baja" (accuracy = 66 %) y "baja si el precio está
-  sobre la mediana de la ruta". Si el modelo no los supera, no aporta.
-- **Split:** por **vuelo completo** (`GroupShuffleSplit`), nunca aleatorio por fila, para
-  evitar filtración de precios futuros al entrenamiento.
-- **Contexto de ruta sin filtración:** `PriceContext` se ajusta **solo con el train**; el
-  percentil y los cuartiles de test salen de la distribución de train.
-- **Alcance declarado:** el sistema responde únicamente sobre rutas observadas y vuelos a
-  **≤ 49 días**. Para una ruta desconocida o un horizonte mayor lanza `ValueError` en vez
-  de inventar una probabilidad.
-- **Tuning:** `RandomizedSearchCV` con 3 folds **agrupadas por vuelo** (`GroupKFold`), no
-  GridSearch sobre 200k filas. El mejor modelo se elige por ROC-AUC de validación, nunca por
-  el test.
+- **Data:** `Clean_Dataset.csv`, **Economy only** (~206k rows); Business is dropped.
+- **Currency:** prices are in **INR** and become **USD** with `INR_PER_USD` (≈76 ₹/$, Feb–Mar 2022).
+- **Time without a date:** use `days_left` (1–49). Rows with no future price are dropped.
+- **Same flight:** `flight + source_city + destination_city + departure_time + arrival_time`.
+- **Target:** `price_drops`. `future_min_price` and `max_savings` only build the label and the USD estimate.
+- **Models:** `LogisticRegression`, `DecisionTreeClassifier`, `RandomForestClassifier` (`class_weight="balanced"`).
+- **Tuning:** a small manual loop over three settings per model, with `GroupKFold(3)`, chosen by ROC-AUC.
+- **Split:** by **whole flight** (`GroupShuffleSplit`), never by row, to avoid future-price leakage.
+- **Route context:** fitted on the **train** split only.
+- **Saving in USD:** expected value = `P(drop) × mean drop`, scored with MAE in USD.
+- **Calibration:** `class_weight="balanced"` reweights the prior to 50/50, so probabilities are
+  **not calibrated** to the ~34 % base rate. The threshold, the price level and the USD estimate
+  are consistent with each other, but they are not a true posterior.
+- **Scope:** only routes and flights the data observed (≤ 49 days). Unknown inputs raise `ValueError`.
 
-## Evaluación
+## Evaluation
 
-| Qué | Dónde | Métrica |
+| What | Where | Metric |
 | --- | --- | --- |
-| Clasificadores | `evaluate.classification_metrics` | accuracy, F1, ROC-AUC |
-| Baselines | `evaluate.metrics_from_proba` | mismas tres métricas |
-| Ahorro estimado | `evaluate.savings_metrics` | MAE en USD |
-| Visuales | `evaluate.plot_roc_curves`, `plot_confusion_matrix` | ROC y matriz de confusión |
+| Classifiers | `evaluate.model_metrics` | accuracy, F1, ROC-AUC |
+| Baselines | `evaluate.metrics_from_proba` | same three metrics |
+| USD saving | `evaluate.savings_metrics` | MAE in USD |
+| Plots | `evaluate.plot_roc_curves`, `plot_confusion_matrix` | ROC + confusion |
 
-## Limitaciones y trabajo futuro
+## Limitations and future work
 
-- Los datos son de **vuelos de India** (feb–mar 2022, 30 rutas); el modelo no ve otra
-  economía ni otra temporada, y por diseño se niega a predecir fuera de ese alcance.
-- No hay información de **estacionalidad** (Navidad, festivos, vacaciones).
-- La conversión de divisa usa un tipo fijo aproximado, no la cotización del día.
-- El dataset de Expedia (`flight-prices-dataset-expedia/`, 29 GB, 82 M filas) queda como
-  **prueba de portabilidad pendiente**: entrenar con features relativas en India y evaluar
-  sin reentrenar en EE. UU. permitiría medir si el patrón de bajadas es universal.
-  No se usa en el modelo entregado porque su panel temporal por itinerario es muy fino
-  (mediana de 1 observación por `legId`).
+- The data is from **India** (Feb–Mar 2022, 30 routes). The model does not see other markets or seasons.
+- No seasonality information (holidays, vacations).
+- The currency conversion uses a fixed approximate rate.
+- The 29 GB Expedia dataset is not used (its per-itinerary time panel is too thin); porting the
+  model to the US market without retraining is future work.

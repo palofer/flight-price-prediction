@@ -1,112 +1,105 @@
-"""Train and compare the three classifiers.
-
-The project is a pure classification problem: every model predicts
-`bajara_precio` ("will the price drop before departure?"). The size of the
-drop is summarised separately by `src.savings.SavingsEstimator`, not regressed.
-"""
-from sklearn.compose import ColumnTransformer
+"""Split the data, train three classifiers and estimate savings in USD."""
+import numpy as np
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import GroupKFold, GroupShuffleSplit, RandomizedSearchCV
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.model_selection import GroupKFold, GroupShuffleSplit, cross_val_score
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
 
 from .config import (
-    CATEGORICAL_FEATURES,
-    GROUP_KEY,
-    NUMERIC_FEATURES,
+    DECISION_THRESHOLD,
+    FLIGHT_KEY,
+    MAX_SAVINGS,
+    PRICE_DROPS,
     RANDOM_STATE,
     TEST_SIZE,
 )
 
-# name -> (estimator, hyper-parameter grid, needs_scaling)
-CLASSIFIERS = {
-    "logistic_regression": (
-        LogisticRegression(max_iter=1000, class_weight="balanced"),
-        {"clf__C": [0.01, 0.1, 1.0]},
-        True,
-    ),
-    "decision_tree": (
-        DecisionTreeClassifier(class_weight="balanced", random_state=RANDOM_STATE),
-        {"clf__max_depth": [5, 10, None], "clf__min_samples_leaf": [50, 100]},
-        False,
-    ),
-    "random_forest": (
-        RandomForestClassifier(
-            class_weight="balanced", random_state=RANDOM_STATE, n_jobs=-1
-        ),
-        {
-            "clf__n_estimators": [200, 400],
-            "clf__max_depth": [10, 20, None],
-            "clf__min_samples_leaf": [20, 50],
-        },
-        False,
-    ),
-}
+
+def flight_group(df):
+    """Return one string label per scheduled flight."""
+    keys = df[FLIGHT_KEY].astype(str)
+    return keys["flight"].str.cat([keys[c] for c in FLIGHT_KEY[1:]], sep="|")
 
 
-def build_preprocessor(scale: bool = False) -> ColumnTransformer:
-    """One-hot encode categoricals and (optionally) standardise numerics."""
-    numeric_step = StandardScaler() if scale else "passthrough"
-    return ColumnTransformer(
-        [
-            ("cat", OneHotEncoder(handle_unknown="ignore"), CATEGORICAL_FEATURES),
-            ("num", numeric_step, NUMERIC_FEATURES),
-        ]
+def split_by_flight(df, test_size=TEST_SIZE):
+    """Split whole flights into train and test. No flight is in both."""
+    splitter = GroupShuffleSplit(
+        n_splits=1, test_size=test_size, random_state=RANDOM_STATE
     )
-
-
-def flight_groups(df):
-    """A label per scheduled flight, used to keep a flight's history together."""
-    keys = df[GROUP_KEY].astype(str)
-    return keys.apply(lambda row: "|".join(row), axis=1)
-
-
-def split_by_flight(df, test_size: float = TEST_SIZE, random_state: int = RANDOM_STATE):
-    """Group split: whole flights go to train or to test, never both.
-
-    This prevents a training row's future minimum from reading a test price.
-    """
-    splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=random_state)
-    train_idx, test_idx = next(splitter.split(df, groups=flight_groups(df)))
+    train_idx, test_idx = next(splitter.split(df, groups=flight_group(df)))
     return df.iloc[train_idx].copy(), df.iloc[test_idx].copy()
 
 
-def train_classifiers(X_train, y_train, groups=None, n_iter: int = 8, cv: int = 3) -> dict:
-    """Tune and fit the three classifiers; return {name: fitted RandomizedSearchCV}.
-
-    `groups` (one label per scheduled flight) keeps every fold flight-complete,
-    so hyper-parameter tuning never sees the same flight on both sides. Without
-    it the search falls back to plain KFold, which is only acceptable for a
-    quick smoke run.
-    """
-    splitter = GroupKFold(n_splits=cv) if groups is not None else cv
-    results = {}
-    for name, (estimator, grid, scale) in CLASSIFIERS.items():
-        pipe = Pipeline(
-            [("prep", build_preprocessor(scale=scale)), ("clf", estimator)]
-        )
-        search = RandomizedSearchCV(
-            pipe,
-            grid,
-            n_iter=n_iter,
-            cv=splitter,
-            scoring="roc_auc",
-            random_state=RANDOM_STATE,
-            n_jobs=-1,
-        )
-        search.fit(X_train, y_train, groups=groups)
-        results[name] = search
-    return results
+def _best_by_auc(candidates, X, y, groups):
+    """Fit and return the candidate with the best mean ROC-AUC."""
+    cv = GroupKFold(n_splits=3)
+    best_model, best_score = None, -1.0
+    for model in candidates:
+        score = cross_val_score(
+            model, X, y, groups=groups, cv=cv, scoring="roc_auc"
+        ).mean()
+        if score > best_score:
+            best_model, best_score = model, score
+    return best_model.fit(X, y), float(best_score)
 
 
-def select_best(models: dict) -> tuple[str, object]:
-    """Return (name, model) of the classifier with the highest cross-validated ROC-AUC.
+def train_models(X, y, groups):
+    """Tune and fit the three classifiers. Return (models, scores)."""
+    groups = np.asarray(groups)
+    candidates = {
+        "logistic_regression": [
+            make_pipeline(
+                StandardScaler(),
+                LogisticRegression(C=c, max_iter=1000, class_weight="balanced"),
+            )
+            for c in (0.01, 0.1, 1.0)
+        ],
+        "decision_tree": [
+            DecisionTreeClassifier(
+                max_depth=d,
+                min_samples_leaf=leaf,
+                class_weight="balanced",
+                random_state=RANDOM_STATE,
+            )
+            for d, leaf in ((5, 50), (10, 50), (None, 100))
+        ],
+        "random_forest": [
+            RandomForestClassifier(
+                n_estimators=trees,
+                max_depth=d,
+                min_samples_leaf=leaf,
+                class_weight="balanced",
+                random_state=RANDOM_STATE,
+                n_jobs=-1,
+            )
+            for trees, d, leaf in ((200, 10, 20), (200, 20, 20), (400, None, 50))
+        ],
+    }
+    models, scores = {}, {}
+    for name, options in candidates.items():
+        models[name], scores[name] = _best_by_auc(options, X, y, groups)
+    return models, scores
 
-    Selection uses the tuning score, never the test split: choosing a winner on
-    the test rows would turn the reported evaluation into a best-of-N number.
-    """
-    scores = {name: search.best_score_ for name, search in models.items()}
-    best = max(scores, key=scores.get)
-    return best, models[best]
+
+def select_best(scores):
+    """Return the name of the model with the best CV ROC-AUC."""
+    return max(scores, key=scores.get)
+
+
+def saving_per_drop(train):
+    """Return the mean saving (USD) in training rows where the price dropped."""
+    dropped = train[train[PRICE_DROPS] == 1]
+    return float(dropped[MAX_SAVINGS].mean())
+
+
+def will_wait(proba, threshold=DECISION_THRESHOLD):
+    """Return True where the decision is to wait."""
+    return np.asarray(proba, dtype=float) >= threshold
+
+
+def expected_savings(proba, mean_drop, threshold=DECISION_THRESHOLD):
+    """Expected saving: P(drop) times the mean drop. Zero when the choice is buy."""
+    proba = np.asarray(proba, dtype=float)
+    return np.where(will_wait(proba, threshold), proba * mean_drop, 0.0)

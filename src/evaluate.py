@@ -1,6 +1,6 @@
-"""Evaluation metrics and plots (accuracy is deliberately not the lead metric)."""
-import numpy as np
+"""Metrics and plots."""
 import matplotlib.pyplot as plt
+import numpy as np
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -10,15 +10,11 @@ from sklearn.metrics import (
 )
 
 from .config import DECISION_THRESHOLD
-from .savings import reported_savings
+from .models import expected_savings, will_wait
 
 
-def metrics_from_proba(y, proba, threshold: float = DECISION_THRESHOLD) -> dict:
-    """Accuracy, F1 and ROC-AUC from a probability vector.
-
-    Kept separate from `classification_metrics` so rule-based baselines can be
-    scored with exactly the same code as the trained models.
-    """
+def metrics_from_proba(y, proba, threshold=DECISION_THRESHOLD):
+    """Return accuracy, F1 and ROC-AUC from probabilities."""
     proba = np.asarray(proba, dtype=float)
     pred = (proba >= threshold).astype(int)
     return {
@@ -28,52 +24,40 @@ def metrics_from_proba(y, proba, threshold: float = DECISION_THRESHOLD) -> dict:
     }
 
 
-def classification_metrics(model, X, y, threshold: float = DECISION_THRESHOLD) -> dict:
-    """Accuracy, F1 and ROC-AUC for a binary classifier."""
+def model_metrics(model, X, y, threshold=DECISION_THRESHOLD):
+    """Return the metrics of a fitted classifier."""
     return metrics_from_proba(y, model.predict_proba(X)[:, 1], threshold)
 
 
-def savings_metrics(
-    estimator,
-    proba,
-    observed_savings,
-    threshold: float = DECISION_THRESHOLD,
-) -> dict:
-    """Score the USD savings the system would report.
-
-    The reported saving is 0 when the decision is "buy today" (see
-    `savings.reported_savings`), so the error reflects the decision the user
-    actually receives.
-    """
-    observed = np.asarray(observed_savings, dtype=float)
-    wait = np.asarray(proba, dtype=float) >= threshold
-    error = np.abs(reported_savings(estimator, proba, threshold) - observed)
-    scores = {
-        "mae_usd": float(error.mean()),
-        "share_wait": float(wait.mean()),
-    }
+def savings_metrics(proba, observed, mean_drop, threshold=DECISION_THRESHOLD):
+    """Return the mean absolute error (USD) of the reported savings."""
+    proba = np.asarray(proba, dtype=float)
+    observed = np.asarray(observed, dtype=float)
+    wait = will_wait(proba, threshold)
+    error = np.abs(expected_savings(proba, mean_drop, threshold) - observed)
+    scores = {"mae_usd": float(error.mean()), "share_wait": float(wait.mean())}
     if wait.any():
         scores["mae_usd_when_wait"] = float(error[wait].mean())
     return scores
 
 
-def plot_roc_curves(models: dict, X, y, ax=None):
-    """Overlay ROC curves for several fitted classifiers."""
+def plot_roc_curves(models, X, y, ax=None):
+    """Plot one ROC curve per fitted model."""
     ax = ax or plt.gca()
     for name, model in models.items():
         proba = model.predict_proba(X)[:, 1]
         fpr, tpr, _ = roc_curve(y, proba)
         ax.plot(fpr, tpr, label=f"{name} (AUC={roc_auc_score(y, proba):.3f})")
     ax.plot([0, 1], [0, 1], "k--", linewidth=1)
-    ax.set_xlabel("False Positive Rate")
-    ax.set_ylabel("True Positive Rate")
+    ax.set_xlabel("False positive rate")
+    ax.set_ylabel("True positive rate")
     ax.set_title("ROC curves")
     ax.legend(loc="lower right")
     return ax
 
 
-def plot_confusion_matrix(model, X, y, labels=("No baja", "Baja"), ax=None):
-    """Confusion matrix heat-map for a binary classifier."""
+def plot_confusion_matrix(model, X, y, labels=("No drop", "Drop"), ax=None):
+    """Plot a confusion matrix heat map."""
     ax = ax or plt.gca()
     cm = confusion_matrix(y, model.predict(X))
     im = ax.imshow(cm, cmap="Blues")
