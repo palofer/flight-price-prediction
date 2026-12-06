@@ -26,7 +26,7 @@ final-project/
 ├── requirements.txt
 ├── flights-dataset/       # raw data (Clean_Dataset.csv)
 ├── src/
-│   ├── config.py          # paths, currency, keys, features, thresholds
+│   ├── config.py          # paths, currency, keys, features, decision constants
 │   ├── data.py            # load, keep Economy, INR -> USD
 │   ├── features.py        # time target + route price context + encoding
 │   ├── models.py          # split, 3 classifiers, tuning, savings

@@ -27,22 +27,7 @@ Clean_Dataset.csv (Economy, INR)
   → recommend.recommend                  # buy/wait + probability + level + savings (USD)
 ```
 
-```text
-final-project/
-├── AGENTS.md                 # decisions + venv workflow
-├── README.md                 # setup and how to run
-├── requirements.txt · .gitignore
-├── flights-dataset/          # Clean_Dataset.csv (data)
-├── src/
-│   ├── config.py             # paths, INR_PER_USD, FLIGHT_KEY/ROUTE_KEY, FEATURES, decision
-│   │                         # threshold, 49-day horizon
-│   ├── data.py               # load → economy filter → INR/USD
-│   ├── features.py           # targets + route price context + one-hot encoding
-│   ├── models.py             # split_by_flight, 3 classifiers, select_best, savings helpers
-│   ├── evaluate.py           # metrics + plots
-│   └── recommend.py          # recommend() → action, probability, level, USD saving
-└── notebooks/                # 01-eda · 02-feature-engineering · 03-modeling
-```
+The file layout is documented once, in `README.md § Structure`.
 
 ## Evidence
 
@@ -75,21 +60,6 @@ recommend → {'action': 'Buy now', 'drop_probability': 0.147,
 recommend(Madrid→Chicago) → ValueError: No history for route Madrid -> Chicago
 recommend(days_left=120)  → ValueError: days_left=120 is beyond the 49-day horizon
 ```
-
-## Requirements coverage (`DS- Final Project.docx`)
-
-| Requirement | Where it is handled |
-| --- | --- |
-| Full Data Science Life Cycle | notebooks `01`→`03` plus `src/data`, `features`, `models`, `evaluate` |
-| Problem defined as classification **or** regression | single classification target `price_drops` (no regressor) |
-| At least 3 algorithms, compared | `LogisticRegression`, `DecisionTreeClassifier`, `RandomForestClassifier` + two rule baselines |
-| Train/test split + CV + tuning | `models.split_by_flight` (group split) + `GroupKFold(3)` sweep in `models.train_models` |
-| Metrics: accuracy, F1, AUC (+ USD error) | `evaluate.metrics_from_proba` / `model_metrics` / `savings_metrics` |
-| Visualizations: confusion matrix, ROC | `evaluate.plot_roc_curves`, `plot_confusion_matrix` |
-| Report (PDF or notebook) | `notebooks/` (export to PDF) |
-| Well-documented code | `src/` modules with docstrings |
-| `README.md` with run instructions | `README.md` (venv + jupyter) |
-| Presentation | pending (slide summary of approach + findings) |
 
 ## Merge Danger
 

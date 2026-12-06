@@ -19,7 +19,7 @@ Python 3.14 here; installed: pandas 3.x, numpy 2.x, scikit-learn 1.9.x. Do not r
 pipeline with the system Python (no pandas/sklearn installed there).
 
 ## Authoritative spec
-`DS- Final Project.docx` is the official assignment. Hard requirements:
+`../DS- Final Project.docx` is the official assignment. Hard requirements:
 - Full Data Science Life Cycle (problem → acquisition → cleaning → EDA → modeling → evaluation).
 - **At least 3** classification or regression algorithms, compared against each other.
 - Train/test split + cross-validation + hyperparameter tuning.
