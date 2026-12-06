@@ -29,12 +29,13 @@ def model_metrics(model, X, y, threshold=DECISION_THRESHOLD):
     return metrics_from_proba(y, model.predict_proba(X)[:, 1], threshold)
 
 
-def savings_metrics(proba, observed, mean_drop, threshold=DECISION_THRESHOLD):
+def savings_metrics(proba, observed, rate, price, threshold=DECISION_THRESHOLD):
     """Return the mean absolute error (USD) of the reported savings."""
     proba = np.asarray(proba, dtype=float)
     observed = np.asarray(observed, dtype=float)
+    price = np.asarray(price, dtype=float)
     wait = will_wait(proba, threshold)
-    error = np.abs(expected_savings(proba, mean_drop, threshold) - observed)
+    error = np.abs(expected_savings(proba, rate, price, threshold) - observed)
     scores = {"mae_usd": float(error.mean()), "share_wait": float(wait.mean())}
     if wait.any():
         scores["mae_usd_when_wait"] = float(error[wait].mean())

@@ -6,7 +6,7 @@ from .features import encode_features, price_level
 from .models import expected_savings, will_wait
 
 
-def recommend(model, context, mean_drop, features, columns, threshold=DECISION_THRESHOLD):
+def recommend(model, context, rate, features, columns, threshold=DECISION_THRESHOLD):
     """Return a dict with the action, probability, price level and saving.
 
     The system refuses to answer for a route it never saw or for a flight
@@ -37,7 +37,7 @@ def recommend(model, context, mean_drop, features, columns, threshold=DECISION_T
 
     X = encode_features(row, columns)[0]
     proba = float(model.predict_proba(X)[:, 1][0])
-    saving = float(expected_savings([proba], mean_drop, threshold)[0])
+    saving = float(expected_savings([proba], rate, price, threshold)[0])
     action = "Wait" if will_wait(proba, threshold) else "Buy now"
     return {
         "action": action,

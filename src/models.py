@@ -88,10 +88,10 @@ def select_best(scores):
     return max(scores, key=scores.get)
 
 
-def saving_per_drop(train):
-    """Return the mean saving (USD) in training rows where the price dropped."""
+def drop_rate(train):
+    """Return the mean relative drop (fraction of price) on rows where it dropped."""
     dropped = train[train[PRICE_DROPS] == 1]
-    return float(dropped[MAX_SAVINGS].mean())
+    return float((dropped[MAX_SAVINGS] / dropped["price"]).mean())
 
 
 def will_wait(proba, threshold=DECISION_THRESHOLD):
@@ -99,7 +99,8 @@ def will_wait(proba, threshold=DECISION_THRESHOLD):
     return np.asarray(proba, dtype=float) >= threshold
 
 
-def expected_savings(proba, mean_drop, threshold=DECISION_THRESHOLD):
-    """Expected saving: P(drop) times the mean drop. Zero when the choice is buy."""
+def expected_savings(proba, rate, price, threshold=DECISION_THRESHOLD):
+    """Expected saving in USD: P(drop) x mean relative drop x current price."""
     proba = np.asarray(proba, dtype=float)
-    return np.where(will_wait(proba, threshold), proba * mean_drop, 0.0)
+    price = np.asarray(price, dtype=float)
+    return np.where(will_wait(proba, threshold), proba * rate * price, 0.0)

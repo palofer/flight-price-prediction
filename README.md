@@ -14,7 +14,7 @@ Final project for **DATA-310 Machine Learning (Fall 2026)**.
 
 > 1 if the cheapest price seen after today is below the current price, 0 otherwise.
 
-The USD saving is not a regressor. It is an expected value: `P(drop) × mean drop`.
+The USD saving is not a regressor. It is an expected value: `P(drop) × mean relative drop × current price`.
 One problem, one target, three algorithms compared.
 
 ## Structure
@@ -69,7 +69,7 @@ The notebooks run top to bottom and call the modules in `src/`.
 - **Tuning:** a small manual loop over three settings per model, with `GroupKFold(3)`, chosen by ROC-AUC.
 - **Split:** by **whole flight** (`GroupShuffleSplit`), never by row, to avoid future-price leakage.
 - **Route context:** fitted on the **train** split only.
-- **Saving in USD:** expected value = `P(drop) × mean drop`, scored with MAE in USD.
+- **Saving in USD:** expected value = `P(drop) × mean relative drop × price`, scored with MAE in USD.
 - **Calibration:** `class_weight="balanced"` reweights the prior to 50/50, so probabilities are
   **not calibrated** to the ~34 % base rate. The threshold, the price level and the USD estimate
   are consistent with each other, but they are not a true posterior.

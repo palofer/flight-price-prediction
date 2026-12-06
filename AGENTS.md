@@ -44,10 +44,11 @@ pipeline with the system Python (no pandas/sklearn installed there).
   (`class_weight="balanced"`). Lead metrics: **ROC-AUC/F1**; accuracy alone misleads (target
   ~34/66). Required baselines: "never drops" (66 % accuracy) and "drops if the price is above
   the route median".
-- **Saving in USD without regression:** expected value = `P(drop) × mean drop`. `models.saving_per_drop`
-  returns the mean observed saving on train rows where the price dropped; `models.expected_savings`
-  multiplies it by the predicted probability and reports 0 for a "buy" decision. Scored with
-  MAE in USD (`evaluate.savings_metrics`).
+- **Saving in USD without regression:** expected value = `P(drop) × mean relative drop × price`.
+  `models.drop_rate` returns the mean relative drop (fraction of price) on train rows where the
+  price dropped; `models.expected_savings` multiplies it by the predicted probability and the
+  current price, and reports 0 for a "buy" decision. Scored with MAE in USD
+  (`evaluate.savings_metrics`).
 - **Calibration:** `class_weight="balanced"` reweights the prior to 50/50, so probabilities are
   **not calibrated** to the ~34 % base rate. The threshold, the price level and the USD estimate
   are consistent with each other, but they are not a true posterior.
