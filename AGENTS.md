@@ -70,10 +70,13 @@ pipeline with the system Python (no pandas/sklearn installed there).
 - Raw `economy.csv`/`business.csv` have comma thousands separators (`"5,953"`) and a different
   schema (`from`/`to`, `stop`, `time_taken`, `ch_code`+`num_code`). Avoid unless explicitly asked.
 - Prices range ~1,105–123,071 INR (≈14.5–557 USD after conversion).
-- `flight-prices-dataset-expedia/itineraries.csv` (29 GB, 82.1 M rows, 27 columns) is **not
-  used by the pipeline** and must not be committed. If ever used: `elapsedDays` is broken
-  (0/1/2 in 100 % of rows — derive `days_left` from `flightDate − searchDate`), each `legId`
-  has a median of 1 observation (thin panel), and prices are already USD.
+- `flight-prices-dataset-expedia/itineraries.csv` (29 GiB / 31 GB, 82,138,753 data rows,
+  27 columns) must not be committed. `src/` does **not** read it; only `notebooks/04` does,
+  for a transfer check. `elapsedDays` is broken (0/1/2 in 100 % of rows) → derive
+  `days_left` from `flightDate − searchDate`; prices are already USD. The repeat history
+  is **not** thin when whole itineraries are kept: within `days_left` 1–49 there are
+  ≈5.59 M `legId`+`flightDate` groups and ≈73.4 M distinct group/search-date pairs
+  (HyperLogLog, ±0.2 %), so ~92 % of search days have a later search to compare against.
 
 ## Code layout
 `src/` is the single source of truth; notebooks are thin wrappers that call it.

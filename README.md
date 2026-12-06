@@ -35,7 +35,8 @@ final-project/
 └── notebooks/
     ├── 01-eda-and-cleaning.ipynb
     ├── 02-feature-engineering.ipynb
-    └── 03-modeling.ipynb
+    ├── 03-modeling.ipynb
+    └── 04-expedia-transfer-check.ipynb
 ```
 
 ## Environment (`.venv`)
